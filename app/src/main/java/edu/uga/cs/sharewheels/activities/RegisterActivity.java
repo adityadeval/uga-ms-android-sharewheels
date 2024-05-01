@@ -91,7 +91,7 @@ public class RegisterActivity extends BaseActivity implements View.OnClickListen
                             String first_name = et_first_name.getText().toString().trim();
                             String last_name = et_last_name.getText().toString().trim();
 
-                            m_firebaseops_instance.create_user_in_DB(user_id, first_name, last_name, email, password, new CreateUserInDBCallback() {
+                            m_firebaseops_instance.create_user_in_DB(user_id, first_name, last_name, email, new CreateUserInDBCallback() {
                                 @Override
                                 public void onSuccess() {
                                     // At this point user would be registered in FirebaseAuth AND

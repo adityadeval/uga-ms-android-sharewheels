@@ -2,12 +2,13 @@ package edu.uga.cs.sharewheels.datamodels;
 
 import java.util.List;
 
+import edu.uga.cs.sharewheels.firebaseutils.DBConstants;
+
 public class User {
     private String userID;
     private String firstName;
     private String lastName;
     private String emailID;
-    private String password;
     private int ridePointsBalance;
 
     // Below List stores all rideIDs the user was involved in.
@@ -16,13 +17,13 @@ public class User {
     public User() {
     }
 
-    public User(String userID, String firstName, String lastName, String emailID,
-                String password) {
+    public User(String userID, String firstName, String lastName, String emailID) {
         this.userID = userID;
         this.firstName = firstName;
         this.lastName = lastName;
         this.emailID = emailID;
-        this.password = password;
+        // The password is kept only by Firebase Authentication, never in the database.
+        this.ridePointsBalance = DBConstants.INITIAL_RIDE_POINTS;
     }
 
     // Getters and setters
@@ -58,13 +59,9 @@ public class User {
         this.emailID = emailID;
     }
 
-    public String getPassword() {
-        return password;
-    }
+    
 
-    public void setPassword(String password) {
-        this.password = password;
-    }
+    
 
     public int getRidePointsBalance() {
         return ridePointsBalance;

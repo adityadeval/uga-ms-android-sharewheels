@@ -77,8 +77,10 @@ public class ActiveRidesFragment extends Fragment {
 
     }
 
-    public void ride_complete_success() {
-        Snackbar.make(getView(), "Ride is completed Successfully, Your points is updated", Snackbar.LENGTH_SHORT).show();
+    public void ride_complete_success(String message) {
+        if (getView() != null) {
+            Snackbar.make(getView(), message, Snackbar.LENGTH_SHORT).show();
+        }
     }
     @Override
     public void onDestroyView() {
@@ -98,7 +100,14 @@ public class ActiveRidesFragment extends Fragment {
             @Override
             public void onRideDataReceived(ArrayList<Ride> rideList) {
                 Log.d("ActiveRidesFragment.showActiveRides()", "rideList = "+rideList);
-                adapter.updateData(rideList);
+                // Of all the rides of this user, this tab shows only the active ones.
+                ArrayList<Ride> activeRides = new ArrayList<>();
+                for (Ride ride : rideList) {
+                    if (ride.isActive()) {
+                        activeRides.add(ride);
+                    }
+                }
+                adapter.updateData(activeRides);
                 adapter.notifyDataSetChanged();
             }
 

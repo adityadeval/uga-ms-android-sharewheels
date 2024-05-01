@@ -105,7 +105,14 @@ public class PendingRidesFragment extends Fragment {
             @Override
             public void onRideDataReceived(ArrayList<Ride> rideList) {
                 Log.d("PendingRidesFragment.showPendingRides()", "rideList = "+rideList);
-                adapter.updateData(rideList);
+                // Of all the rides of this user, this tab shows only the pending ones.
+                ArrayList<Ride> pendingRides = new ArrayList<>();
+                for (Ride ride : rideList) {
+                    if (ride.isPending()) {
+                        pendingRides.add(ride);
+                    }
+                }
+                adapter.updateData(pendingRides);
 
                 //adapter = new AdapterDisplayRides(getActivity(), rideList);
 //                adapter = new AdapterDisplayRides(getActivity(), new ArrayList<>());

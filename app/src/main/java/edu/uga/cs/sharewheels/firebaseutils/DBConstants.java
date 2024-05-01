@@ -19,6 +19,8 @@ public final class DBConstants {
     public static final String EMAIL_ID = "emailID";
     public static final String PASSWORD = "password";
     public static final String RIDE_POINTS_BALANCE = "ridePointsBalance";
+    // Every new user starts with this many ride points.
+    public static final int INITIAL_RIDE_POINTS = 100;
     public static final String RIDES_LIST = "ridesList";
 
 
@@ -28,6 +30,8 @@ public final class DBConstants {
     public static final String ORIGIN = "origin";
     public static final String DESTINATION = "destination";
     public static final String RIDE_COST = "rideCost";
+    // Every ride costs the same: the rider pays and the driver receives this many ride points.
+    public static final int RIDE_COST_POINTS = 50;
     public static final String RIDER_ID = "riderID";  // Refers to Users.USER_ID
     public static final String DRIVER_ID = "driverID";  // Refers to Users.USER_ID
     public static final String RIDER_COMPLETION_FLAG = "completion_flag_rider"; // Rider confirms ride happened.

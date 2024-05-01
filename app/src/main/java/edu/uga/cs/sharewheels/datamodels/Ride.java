@@ -1,5 +1,6 @@
 package edu.uga.cs.sharewheels.datamodels;
 
+import com.google.firebase.database.Exclude;
 import java.time.LocalDate;
 
 public class Ride {
@@ -14,6 +15,8 @@ public class Ride {
     private String driverID = "";
     private Boolean riderCompletionFlag = false;
     private Boolean driverCompletionFlag = false;
+    // Set once, when the ride points of this ride have been moved from the rider to the driver.
+    private boolean pointsTransferred = false;
 
     public Ride() {
     }
@@ -107,6 +110,47 @@ public class Ride {
 
     public void setDriverCompletionFlag(Boolean driverCompletionFlag) {
         this.driverCompletionFlag = driverCompletionFlag;
+    }
+
+    public boolean isPointsTransferred() {
+        return pointsTransferred;
+    }
+
+    public void setPointsTransferred(boolean pointsTransferred) {
+        this.pointsTransferred = pointsTransferred;
+    }
+
+    // The methods below describe the state of a ride. They are excluded from the database,
+    // because the state follows from the fields above.
+
+    // Pending: an offer without a rider yet, or a request without a driver yet.
+    @Exclude
+    public boolean isPending() {
+        return riderID.isEmpty() || driverID.isEmpty();
+    }
+
+    // Completed: both the rider and the driver have confirmed that the ride took place.
+    @Exclude
+    public boolean isCompleted() {
+        return !isPending() && Boolean.TRUE.equals(riderCompletionFlag) && Boolean.TRUE.equals(driverCompletionFlag);
+    }
+
+    // Active: accepted, but not yet confirmed by both sides.
+    @Exclude
+    public boolean isActive() {
+        return !isPending() && !isCompleted();
+    }
+
+    // True if the given user has already confirmed this ride.
+    @Exclude
+    public boolean hasConfirmed(String userID) {
+        if (userID.equals(riderID)) {
+            return Boolean.TRUE.equals(riderCompletionFlag);
+        }
+        if (userID.equals(driverID)) {
+            return Boolean.TRUE.equals(driverCompletionFlag);
+        }
+        return false;
     }
 
 }

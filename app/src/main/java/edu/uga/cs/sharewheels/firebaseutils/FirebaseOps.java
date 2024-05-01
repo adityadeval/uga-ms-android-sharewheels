@@ -13,6 +13,9 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.GenericTypeIndicator;
 import com.google.firebase.database.ValueEventListener;
+import com.google.firebase.database.Transaction;
+import com.google.firebase.database.ServerValue;
+import com.google.firebase.database.MutableData;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -42,9 +45,9 @@ public class FirebaseOps {
     DatabaseReference rides_node_ref = DBref.getReference( DBConstants.RIDES_NODE_NAME );
 
 
-    public void create_user_in_DB(String userID, String firstName, String lastName, String emailID, String password, CreateUserInDBCallback callback){
+    public void create_user_in_DB(String userID, String firstName, String lastName, String emailID, CreateUserInDBCallback callback){
 
-        User user_obj = new User(userID, firstName, lastName, emailID, password);
+        User user_obj = new User(userID, firstName, lastName, emailID);
 
         // Check if RidesList is empty (which it would be initially).
         // Firebase DB would just not add RidesList to the child node being created if RidesList is empty.
@@ -157,7 +160,7 @@ public class FirebaseOps {
     // If called by RiderActivity, it'll create a "Ride Request".
     // The constructor of Ride class used in each case also plays a major role here.
     public void createRideInDB(Activity activity, String date, String origin, String destination, CreateRideInDBCallback callback){
-        int rideCost = 50;
+        int rideCost = DBConstants.RIDE_COST_POINTS;
         // push().getKey() generates a unique ID for each new ride, before the ride is actually created.
         String rideId = rides_node_ref.push().getKey();
 
@@ -191,12 +194,10 @@ public class FirebaseOps {
         else if (activity instanceof RiderActivity) {
             String riderID = getLoggedInUserID();
             Ride ride_obj = new Ride(rideId, date, origin, destination, riderID);
+            ride_obj.setRideCost(rideCost);
 
             rides_node_ref.child(rideId).setValue(ride_obj)
                     .addOnSuccessListener(aVoid -> {
-                        // Notify success callback
-                        callback.onSuccess();
-
                         // Add the rideID to the logged in user's ridesList.
                         // Here the loggedIn user's ID is same as riderID, as the currently loggedIn user is acting
                         // as rider (Since this function is being called from the RiderActivity).
@@ -250,35 +251,44 @@ public class FirebaseOps {
 
     public void fetchUserRides(List<String> rideIds, GetAllRidesFromDBCallback callback) {
         ArrayList<Ride> fetched_rides = new ArrayList<>();
-        int count = rideIds.size();
-        for (String rideId : rideIds) {
-            count--;
-            if (rideId != null && !rideId.isEmpty()) {
-                Log.d("FireBaseOps.fetchUserRides()", "Fetching data for rideID: " + rideId);
-                int finalCount = count;
-                rides_node_ref.child(rideId).addListenerForSingleValueEvent(new ValueEventListener() {
 
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        Ride ride = snapshot.getValue(Ride.class);
-                        if (ride != null) {
-                            fetched_rides.add(ride);
-                        }
-                        int ride_count = (int) (rideIds.stream().filter(Objects::nonNull).filter(id -> !id.isEmpty()).count());
-                        Log.d("FireBaseOps.fetchUserRides()", "fetched_rides.size() :" + fetched_rides.size());
-                        Log.d("FireBaseOps.fetchUserRides()", "ride_count:" + ride_count);
-                        if (finalCount == 0) { // Ensure all rides are fetched before calling onSuccess
-                            Log.d("FireBaseOps.fetchUserRides()", "Inside second if, fetched_rides: "+fetched_rides);
-                            callback.onRideDataReceived(fetched_rides);
-                        }
-                    }
-
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                        callback.onRideDataFailed(error.getMessage());
-                    }
-                });
+        // A new user has no rides yet. Rides that were deleted leave an id behind that no longer
+        // points to a ride, so those are skipped below.
+        ArrayList<String> validRideIds = new ArrayList<>();
+        if (rideIds != null) {
+            for (String rideId : rideIds) {
+                if (rideId != null && !rideId.isEmpty()) {
+                    validRideIds.add(rideId);
+                }
             }
+        }
+        if (validRideIds.isEmpty()) {
+            callback.onRideDataReceived(fetched_rides);
+            return;
+        }
+
+        // Each ride is read separately and the answers arrive one by one.
+        // The callback is called once, after the last answer has arrived.
+        final int[] answersPending = {validRideIds.size()};
+        for (String rideId : validRideIds) {
+            rides_node_ref.child(rideId).addListenerForSingleValueEvent(new ValueEventListener() {
+                @Override
+                public void onDataChange(@NonNull DataSnapshot snapshot) {
+                    Ride ride = snapshot.getValue(Ride.class);
+                    if (ride != null) {
+                        fetched_rides.add(ride);
+                    }
+                    answersPending[0]--;
+                    if (answersPending[0] == 0) {
+                        callback.onRideDataReceived(fetched_rides);
+                    }
+                }
+
+                @Override
+                public void onCancelled(@NonNull DatabaseError error) {
+                    callback.onRideDataFailed(error.getMessage());
+                }
+            });
         }
     }
 
@@ -286,6 +296,70 @@ public class FirebaseOps {
         rides_node_ref.child(ride.getRideId()).setValue(ride)
                 .addOnSuccessListener(aVoid -> callback.onSuccess())
                 .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+    }
+
+    // Called when the logged in user confirms that an accepted ride took place.
+    // The ride is updated inside a transaction, because the rider and the driver can confirm at the
+    // same moment from two phones. When the second confirmation arrives, the ride points are moved
+    // from the rider to the driver. The pointsTransferred field makes sure this happens only once.
+    public void completeRide(String rideId, CompleteRideCallback callback) {
+        String userId = getLoggedInUserID();
+        // Tells onComplete() whether this confirmation is the one that completed the ride.
+        final boolean[] transferPointsNow = {false};
+
+        rides_node_ref.child(rideId).runTransaction(new Transaction.Handler() {
+            @NonNull
+            @Override
+            public Transaction.Result doTransaction(@NonNull MutableData currentData) {
+                // Firebase can run this method more than once, so the decision is taken again on every run.
+                transferPointsNow[0] = false;
+                Ride ride = currentData.getValue(Ride.class);
+                if (ride == null) {
+                    // Nothing is cached locally yet. Firebase runs the transaction again with the server's data.
+                    return Transaction.success(currentData);
+                }
+                if (userId.equals(ride.getRiderID())) {
+                    ride.setRiderCompletionFlag(true);
+                } else if (userId.equals(ride.getDriverID())) {
+                    ride.setDriverCompletionFlag(true);
+                } else {
+                    return Transaction.abort();
+                }
+                if (ride.isCompleted() && !ride.isPointsTransferred()) {
+                    ride.setPointsTransferred(true);
+                    transferPointsNow[0] = true;
+                }
+                currentData.setValue(ride);
+                return Transaction.success(currentData);
+            }
+
+            @Override
+            public void onComplete(DatabaseError error, boolean committed, DataSnapshot snapshot) {
+                if (error != null) {
+                    callback.onFailure(error.getMessage());
+                    return;
+                }
+                Ride ride = snapshot != null ? snapshot.getValue(Ride.class) : null;
+                if (!committed || ride == null) {
+                    callback.onFailure("The ride could not be confirmed.");
+                    return;
+                }
+                if (!transferPointsNow[0]) {
+                    callback.onConfirmed(ride.isCompleted());
+                    return;
+                }
+                // Both sides have confirmed: the rider pays and the driver receives the ride's cost.
+                // Both balances are changed in one update, and increment() lets the server do the
+                // arithmetic, so a balance that changed in the meantime is not overwritten.
+                int rideCost = ride.getRideCost() > 0 ? ride.getRideCost() : DBConstants.RIDE_COST_POINTS;
+                Map<String, Object> updates_hashmap = new HashMap<>();
+                updates_hashmap.put(ride.getDriverID() + "/" + DBConstants.RIDE_POINTS_BALANCE, ServerValue.increment(rideCost));
+                updates_hashmap.put(ride.getRiderID() + "/" + DBConstants.RIDE_POINTS_BALANCE, ServerValue.increment(-rideCost));
+                users_node_ref.updateChildren(updates_hashmap)
+                        .addOnSuccessListener(aVoid -> callback.onConfirmed(true))
+                        .addOnFailureListener(e -> callback.onFailure(e.getMessage()));
+            }
+        });
     }
 
     public void deleteRide(String rideID, DeleteRideCallBack callback){

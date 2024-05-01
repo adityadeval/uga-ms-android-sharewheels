@@ -13,3 +13,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+/.idea/
+# Firebase configuration: supply your own (see README)
+app/google-services.json

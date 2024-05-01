@@ -21,6 +21,7 @@ import edu.uga.cs.sharewheels.activities.MyRidesActivity;
 import edu.uga.cs.sharewheels.datamodels.Ride;
 import edu.uga.cs.sharewheels.firebaseutils.CreateRideInDBCallback;
 import edu.uga.cs.sharewheels.firebaseutils.DeleteRideCallBack;
+import edu.uga.cs.sharewheels.firebaseutils.CompleteRideCallback;
 import edu.uga.cs.sharewheels.firebaseutils.FirebaseOps;
 import edu.uga.cs.sharewheels.fragments.ActiveRidesFragment;
 import edu.uga.cs.sharewheels.fragments.PendingRidesFragment;
@@ -154,39 +155,60 @@ public class AdapterDisplayMyRidesFrag extends RecyclerView.Adapter<RecyclerView
             }
             activeRidesHolder.tv_ride_partner_value.setText(ride_partner);
 
+            // A user who has already confirmed waits for the ride partner and cannot confirm twice.
+            boolean alreadyConfirmed = ride.hasConfirmed(loggedInUserId);
+            activeRidesHolder.button_complete_ride.setEnabled(!alreadyConfirmed);
+            activeRidesHolder.button_complete_ride.setText(alreadyConfirmed ? "Waiting for partner" : "Complete Ride");
+
             activeRidesHolder.button_complete_ride.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    Log.d("AdapterDisplayMyRidesFrag", "button_complete_ride " );
-
-
-                    if(loggedInUserId.equals(ride.getRiderID())){
-                        ride.setRiderCompletionFlag(true);
-                    }else if(loggedInUserId.equals(ride.getDriverID())){
-                        ride.setDriverCompletionFlag(true);
-                    }
-
-                    ((ActiveRidesFragment) fragment).ride_complete_success();
-                    m_firebaseops_instance.acceptRide(ride, new CreateRideInDBCallback() {
+                    m_firebaseops_instance.completeRide(ride.getRideId(), new CompleteRideCallback() {
                         @Override
-                        public void onSuccess() {
-                            // Remove the accepted ride from the list and update the UI
-                            arrayList_rides.remove(position);
-                            notifyItemRemoved(position);
-                            notifyItemRangeChanged(position, arrayList_rides.size());
+                        public void onConfirmed(boolean rideCompleted) {
+                            int adapterPosition = activeRidesHolder.getAdapterPosition();
+                            if (rideCompleted) {
+                                // Both sides have confirmed. The ride now belongs to the Completed tab.
+                                ((ActiveRidesFragment) fragment).ride_complete_success("Ride completed. Ride points are updated.");
+                                if (adapterPosition != RecyclerView.NO_POSITION) {
+                                    arrayList_rides.remove(adapterPosition);
+                                    notifyItemRemoved(adapterPosition);
+                                    notifyItemRangeChanged(adapterPosition, arrayList_rides.size());
+                                }
+                            } else {
+                                // Only this user has confirmed so far. The ride stays in the Active tab.
+                                if (loggedInUserId.equals(ride.getRiderID())) {
+                                    ride.setRiderCompletionFlag(true);
+                                } else {
+                                    ride.setDriverCompletionFlag(true);
+                                }
+                                ((ActiveRidesFragment) fragment).ride_complete_success("Ride confirmed. Waiting for your ride partner to confirm.");
+                                if (adapterPosition != RecyclerView.NO_POSITION) {
+                                    notifyItemChanged(adapterPosition);
+                                }
+                            }
                         }
 
                         @Override
                         public void onFailure(String errorMessage) {
-                            // Show an error message
+                            Log.e("AdapterDisplayMyRidesFrag", "Failed to complete ride: " + errorMessage);
                         }
                     });
-
-
                 }
             });
 
 
+        }
+
+        if (holder instanceof CompleteRidesViewHolder) {
+            CompleteRidesViewHolder completeRidesHolder = (CompleteRidesViewHolder) holder;
+
+            completeRidesHolder.tv_DateValue.setText(ride.getDate());
+            completeRidesHolder.tv_OriginValue.setText(ride.getOrigin());
+            completeRidesHolder.tv_DestinationValue.setText(ride.getDestination());
+
+            String ride_partner = ride.getDriverID().equals(loggedInUserId) ? ride.getRiderID() : ride.getDriverID();
+            completeRidesHolder.tv_ride_partner_value.setText(ride_partner);
         }
 
     }
